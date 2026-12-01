@@ -12,7 +12,7 @@ import { SHIPPING_CONFIG } from './config.js';
  * 5. Bleu Intense - Rs. 2,500 (Bleu de Chanel Parfum)
  * 6. Office - Rs. 2,500 (Sale from 3,000) (Office for Men)
  * 7. Arctic Frost - Rs. 1,800 (Sale from 2,200) (Rasasi Hawas Ice)
- * 8. Rebel - Rs. 1,800 (Sale from 2,200) (Afnan 9pm Rebel)
+ * 8. Rebel - Rs. 1,600 (Sale from 2,200) (Afnan 9pm Rebel)
  * 9. Intoxicated - Rs. 1,800 (Sale from 3,000) (Drunk Lovers BORNTOSTANDOUT)
  * 10. Fiery Xtreme - Rs. 2,500 (Spicebomb Extreme)
  * 11. Vanilla Candy - Rs. 2,000 (PDM Althaïr)
@@ -193,7 +193,7 @@ export const PRODUCTS = [
     isBestSeller: false,
     isFeatured: true,
     sizes: [
-      { size: '50ml', price: 1800, originalPrice: 2200, inStock: true },
+      { size: '50ml', price: 1600, originalPrice: 2200, inStock: true },
     ],
     notes: {
       top: ['Tropical Pineapple', 'Granny Smith Apple', 'Mandarin'],
@@ -326,9 +326,40 @@ export function validateCoupon(code) {
   return null;
 }
 
+export function isSizeOnSale(sizeConfig) {
+  return Boolean(sizeConfig?.originalPrice && sizeConfig.originalPrice > sizeConfig.price);
+}
+
+export function calculateShippingFee(amountAfterDiscount) {
+  if (
+    SHIPPING_CONFIG.freeDeliveryThreshold !== Infinity &&
+    amountAfterDiscount >= SHIPPING_CONFIG.freeDeliveryThreshold
+  ) {
+    return 0;
+  }
+  return SHIPPING_CONFIG.standardDeliveryFee;
+}
+
+export function calculateCouponDiscount(eligibleSubtotal, couponCode) {
+  if (!couponCode || eligibleSubtotal <= 0) {
+    return { couponCode: null, discountPct: 0, discountAmount: 0 };
+  }
+  const coupon = validateCoupon(couponCode);
+  if (!coupon) {
+    return { couponCode: null, discountPct: 0, discountAmount: 0 };
+  }
+  return {
+    couponCode: coupon.code,
+    discountPct: coupon.discountPct,
+    discountAmount: Math.round((eligibleSubtotal * coupon.discountPct) / 100),
+  };
+}
+
 /**
  * Server-Side Cart & Coupon Calculation
  * Prevents client-side price tampering by resolving each item to the canonical catalog.
+ * Coupons apply strictly to regular-priced items (sale items are excluded).
+ * Delivery charges are waived on purchases of Rs. 5,000 and above.
  */
 export function calculateOrderTotals(items, couponCode = null) {
   if (!Array.isArray(items) || items.length === 0) {
@@ -337,6 +368,8 @@ export function calculateOrderTotals(items, couponCode = null) {
 
   const validatedItems = [];
   let subtotal = 0;
+  let eligibleCouponSubtotal = 0;
+  let hasSaleItems = false;
 
   for (const item of items) {
     const product = getProductById(item.id) || PRODUCTS.find((p) => p.slug === item.slug);
@@ -357,8 +390,14 @@ export function calculateOrderTotals(items, couponCode = null) {
     const quantity = Math.max(1, Math.min(20, parseInt(item.quantity, 10) || 1));
     const unitPrice = sizeConfig.price;
     const itemTotal = unitPrice * quantity;
+    const onSale = isSizeOnSale(sizeConfig);
 
     subtotal += itemTotal;
+    if (onSale) {
+      hasSaleItems = true;
+    } else {
+      eligibleCouponSubtotal += itemTotal;
+    }
 
     validatedItems.push({
       productId: product.id,
@@ -367,32 +406,29 @@ export function calculateOrderTotals(items, couponCode = null) {
       unitPrice,
       quantity,
       itemTotal,
+      onSale,
       image: product.images[0] || null,
     });
   }
 
-  // Calculate discount if valid coupon provided
-  let discountAmount = 0;
-  let appliedCoupon = null;
-
-  if (couponCode) {
-    const coupon = validateCoupon(couponCode);
-    if (coupon) {
-      appliedCoupon = coupon.code;
-      discountAmount = Math.round((subtotal * coupon.discountPct) / 100);
-    }
-  }
+  // Coupons do not apply to sale items
+  const { couponCode: appliedCoupon, discountAmount } = calculateCouponDiscount(
+    eligibleCouponSubtotal,
+    couponCode
+  );
 
   const subtotalAfterDiscount = Math.max(0, subtotal - discountAmount);
 
-  // Flat delivery fee of Rs. 250 across Pakistan
-  const shippingFee = SHIPPING_CONFIG.standardDeliveryFee;
+  // Waive delivery fee on purchases >= Rs. 5,000; otherwise flat Rs. 250
+  const shippingFee = calculateShippingFee(subtotalAfterDiscount);
 
   const total = subtotalAfterDiscount + shippingFee;
 
   return {
     items: validatedItems,
     subtotal,
+    eligibleCouponSubtotal,
+    hasSaleItems,
     discountAmount,
     couponCode: appliedCoupon,
     subtotalAfterDiscount,

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
-import { BANK_CONFIG, SHIPPING_CONFIG } from '@/lib/config';
+import { BANK_CONFIG } from '@/lib/config';
 import { getProductById } from '@/lib/catalog';
 import PerfumeBottlePlaceholder from '@/components/PerfumeBottlePlaceholder';
 import {
@@ -23,11 +23,15 @@ export default function CheckoutPage() {
     cart,
     clearCart,
     subtotal,
+    hasSaleItems,
+    hasRegularItems,
     coupon,
     applyCoupon,
     removeCoupon,
     discountAmount,
     subtotalAfterDiscount,
+    shippingFee,
+    freeDeliveryThreshold,
   } = useCart();
 
   const [formData, setFormData] = useState({
@@ -46,7 +50,6 @@ export default function CheckoutPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [orderConfirmation, setOrderConfirmation] = useState(null);
 
-  const shippingFee = SHIPPING_CONFIG.standardDeliveryFee;
   const estimatedTotal = subtotalAfterDiscount + shippingFee;
 
   const handleCopyAccount = () => {
@@ -65,7 +68,12 @@ export default function CheckoutPage() {
     if (!couponInput.trim()) return;
     const res = applyCoupon(couponInput);
     if (res.success) {
-      setCouponMessage({ text: `Coupon ${res.coupon.code} applied (${res.coupon.discountPct}% OFF)!`, type: 'success' });
+      setCouponMessage({
+        text: res.excludedSaleItems
+          ? `Coupon ${res.coupon.code} applied (${res.coupon.discountPct}% OFF regular items; sale items excluded).`
+          : `Coupon ${res.coupon.code} applied (${res.coupon.discountPct}% OFF)!`,
+        type: 'success',
+      });
       setCouponInput('');
     } else {
       setCouponMessage({ text: res.error, type: 'error' });
@@ -718,16 +726,48 @@ export default function CheckoutPage() {
                         )}
                       </div>
                       <div>
-                        <h4 style={{ fontSize: '0.92rem', marginBottom: '2px' }}>{item.name}</h4>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <h4 style={{ fontSize: '0.92rem', marginBottom: '2px' }}>{item.name}</h4>
+                          {item.onSale && (
+                            <span
+                              style={{
+                                fontSize: '0.65rem',
+                                fontWeight: 700,
+                                color: '#b91c1c',
+                                backgroundColor: '#fee2e2',
+                                padding: '1px 6px',
+                                borderRadius: 'var(--radius-sm)',
+                                textTransform: 'uppercase',
+                              }}
+                            >
+                              Sale
+                            </span>
+                          )}
+                        </div>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'block' }}>
                           {item.size} &times; {item.quantity}
+                          {coupon && item.onSale ? ' · Coupon excluded' : ''}
                         </span>
                       </div>
                     </div>
 
-                    <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
-                      Rs. {(item.price * item.quantity).toLocaleString()}
-                    </span>
+                    <div style={{ textAlign: 'right' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.92rem', display: 'block' }}>
+                        Rs. {(item.price * item.quantity).toLocaleString()}
+                      </span>
+                      {item.onSale && item.originalPrice && (
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            color: 'var(--color-text-muted)',
+                            textDecoration: 'line-through',
+                            display: 'block',
+                          }}
+                        >
+                          Rs. {(item.originalPrice * item.quantity).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -769,7 +809,7 @@ export default function CheckoutPage() {
                   }}
                 >
                   <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#15803d' }}>
-                    {coupon.code} applied ({coupon.discountPct}% OFF)
+                    {coupon.code} applied ({coupon.discountPct}% OFF{hasSaleItems ? ' · excl. sale items' : ''})
                   </span>
                   <button
                     type="button"
@@ -811,6 +851,14 @@ export default function CheckoutPage() {
                 </div>
               )}
 
+              {!coupon && hasSaleItems && (
+                <span style={{ display: 'block', marginTop: '6px', fontSize: '0.74rem', color: 'var(--color-text-muted)' }}>
+                  {hasRegularItems
+                    ? 'Note: Coupons apply strictly to regular-priced items (sale items excluded).'
+                    : 'Note: Coupons cannot be applied to items already on sale.'}
+                </span>
+              )}
+
               {couponMessage.text && (
                 <span
                   style={{
@@ -843,14 +891,16 @@ export default function CheckoutPage() {
 
               {discountAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}>
-                  <span>Discount ({coupon?.code}):</span>
+                  <span>Discount ({coupon?.code}{hasSaleItems ? ' · excl. sale items' : ''}):</span>
                   <span>- Rs. {discountAmount.toLocaleString()}</span>
                 </div>
               )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--color-text-muted)' }}>Nationwide Delivery:</span>
-                <span>Rs. {shippingFee}</span>
+                <span style={{ color: shippingFee === 0 ? '#15803d' : 'inherit', fontWeight: shippingFee === 0 ? 600 : 400 }}>
+                  {shippingFee === 0 ? 'Complimentary (Waived)' : `Rs. ${shippingFee}`}
+                </span>
               </div>
 
               <div
@@ -883,7 +933,9 @@ export default function CheckoutPage() {
               }}
             >
               <Truck size={16} color="var(--color-primary)" />
-              <span>Tracked express delivery across Pakistan &middot; No COD</span>
+              <span>
+                Free delivery on Rs. {freeDeliveryThreshold.toLocaleString()}+ &middot; Tracked express delivery &middot; No COD
+              </span>
             </div>
           </div>
         </div>

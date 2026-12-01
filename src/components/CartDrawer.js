@@ -15,12 +15,16 @@ export default function CartDrawer() {
     updateQuantity,
     removeFromCart,
     subtotal,
+    hasSaleItems,
+    hasRegularItems,
     coupon,
     applyCoupon,
     removeCoupon,
     discountAmount,
     subtotalAfterDiscount,
     standardDeliveryFee,
+    freeDeliveryThreshold,
+    shippingFee,
   } = useCart();
 
   const [couponCodeInput, setCouponCodeInput] = useState('');
@@ -33,7 +37,12 @@ export default function CartDrawer() {
     if (!couponCodeInput.trim()) return;
     const res = applyCoupon(couponCodeInput);
     if (res.success) {
-      setCouponStatus({ text: `Applied ${res.coupon.code} (${res.coupon.discountPct}% OFF)`, isError: false });
+      setCouponStatus({
+        text: res.excludedSaleItems
+          ? `Applied ${res.coupon.code} (${res.coupon.discountPct}% OFF regular items; sale items excluded)`
+          : `Applied ${res.coupon.code} (${res.coupon.discountPct}% OFF)`,
+        isError: false,
+      });
       setCouponCodeInput('');
     } else {
       setCouponStatus({ text: res.error, isError: true });
@@ -102,17 +111,22 @@ export default function CartDrawer() {
         <div
           style={{
             padding: '10px 24px',
-            backgroundColor: 'var(--color-bg-alt)',
+            backgroundColor: shippingFee === 0 ? 'rgba(21, 128, 61, 0.08)' : 'var(--color-bg-alt)',
             borderBottom: '1px solid var(--color-border-subtle)',
             fontSize: '0.8rem',
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            color: 'var(--color-text-main)',
+            color: shippingFee === 0 ? '#15803d' : 'var(--color-text-main)',
+            fontWeight: shippingFee === 0 ? 600 : 400,
           }}
         >
-          <Truck size={14} color="var(--color-primary)" />
-          <span>Flat nationwide delivery fee of Rs. {standardDeliveryFee} across Pakistan</span>
+          <Truck size={14} color={shippingFee === 0 ? '#15803d' : 'var(--color-primary)'} />
+          <span>
+            {shippingFee === 0
+              ? `Complimentary nationwide delivery unlocked (Rs. ${freeDeliveryThreshold.toLocaleString()}+ order)`
+              : `Free delivery on purchases of Rs. ${freeDeliveryThreshold.toLocaleString()}+ · Otherwise Rs. ${standardDeliveryFee}`}
+          </span>
         </div>
 
         {/* Cart Items List */}
@@ -260,11 +274,28 @@ export default function CartDrawer() {
                         style={{
                           fontSize: '0.78rem',
                           color: 'var(--color-text-muted)',
-                          display: 'block',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
                           marginTop: '2px',
                         }}
                       >
-                        Size: {item.size}
+                        <span>Size: {item.size}</span>
+                        {item.onSale && (
+                          <span
+                            style={{
+                              fontSize: '0.66rem',
+                              fontWeight: 700,
+                              color: '#b91c1c',
+                              backgroundColor: '#fee2e2',
+                              padding: '1px 6px',
+                              borderRadius: 'var(--radius-sm)',
+                              textTransform: 'uppercase',
+                            }}
+                          >
+                            Sale
+                          </span>
+                        )}
                       </span>
                     </div>
 
@@ -315,15 +346,30 @@ export default function CartDrawer() {
                       </div>
 
                       {/* Price */}
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          fontSize: '0.95rem',
-                          color: 'var(--color-primary)',
-                        }}
-                      >
-                        Rs. {(item.price * item.quantity).toLocaleString()}
-                      </span>
+                      <div style={{ textAlign: 'right' }}>
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            fontSize: '0.95rem',
+                            color: 'var(--color-primary)',
+                            display: 'block',
+                          }}
+                        >
+                          Rs. {(item.price * item.quantity).toLocaleString()}
+                        </span>
+                        {item.onSale && item.originalPrice && (
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              color: 'var(--color-text-muted)',
+                              textDecoration: 'line-through',
+                              display: 'block',
+                            }}
+                          >
+                            Rs. {(item.originalPrice * item.quantity).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -356,7 +402,7 @@ export default function CartDrawer() {
                   }}
                 >
                   <span style={{ color: '#15803d', fontWeight: 600 }}>
-                    {coupon.code} ({coupon.discountPct}% OFF)
+                    {coupon.code} ({coupon.discountPct}% OFF{hasSaleItems ? ' · excl. sale items' : ''})
                   </span>
                   <button
                     type="button"
@@ -383,6 +429,13 @@ export default function CartDrawer() {
                     Apply
                   </button>
                 </form>
+              )}
+              {!coupon && hasSaleItems && (
+                <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', display: 'block', marginTop: '4px' }}>
+                  {hasRegularItems
+                    ? 'Note: Coupons apply to regular-priced items only.'
+                    : 'Note: Coupons cannot be applied to sale items.'}
+                </span>
               )}
               {couponStatus.text && (
                 <span
@@ -421,10 +474,25 @@ export default function CartDrawer() {
                   marginBottom: '6px',
                 }}
               >
-                <span>Discount ({coupon?.code}):</span>
+                <span>Discount ({coupon?.code}{hasSaleItems ? ' · excl. sale' : ''}):</span>
                 <span>- Rs. {discountAmount.toLocaleString()}</span>
               </div>
             )}
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '0.85rem',
+                color: 'var(--color-text-muted)',
+                marginBottom: '6px',
+              }}
+            >
+              <span>Delivery:</span>
+              <span style={{ color: shippingFee === 0 ? '#15803d' : 'inherit', fontWeight: shippingFee === 0 ? 600 : 400 }}>
+                {shippingFee === 0 ? 'FREE' : `Rs. ${shippingFee}`}
+              </span>
+            </div>
 
             <div
               style={{
@@ -444,7 +512,7 @@ export default function CartDrawer() {
                   color: 'var(--color-primary)',
                 }}
               >
-                Rs. {(subtotalAfterDiscount + standardDeliveryFee).toLocaleString()}
+                Rs. {(subtotalAfterDiscount + shippingFee).toLocaleString()}
               </span>
             </div>
 
@@ -475,7 +543,9 @@ export default function CartDrawer() {
                 marginTop: '10px',
               }}
             >
-              Includes Rs. {standardDeliveryFee} delivery &middot; Bank transfer accepted
+              {shippingFee === 0
+                ? 'Delivery charges waived · Bank transfer accepted'
+                : `Free delivery on Rs. ${freeDeliveryThreshold.toLocaleString()}+ · Bank transfer accepted`}
             </span>
           </div>
         )}

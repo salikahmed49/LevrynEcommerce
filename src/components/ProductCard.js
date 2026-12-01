@@ -15,6 +15,9 @@ export default function ProductCard({ product }) {
   const [, setIsHovered] = useState(false);
 
   const defaultSizeObj = product.sizes.find((s) => s.size === selectedSize) || product.sizes[0];
+  const isOnSale = Boolean(
+    defaultSizeObj?.originalPrice && defaultSizeObj.originalPrice > defaultSizeObj.price
+  );
   const hasImages = product.images && product.images.length > 0 && !imageFailed;
   const primaryImage = product.images?.[0];
 
@@ -56,6 +59,27 @@ export default function ProductCard({ product }) {
             overflow: 'hidden',
           }}
         >
+          {isOnSale && (
+            <span
+              style={{
+                position: 'absolute',
+                top: '10px',
+                left: '10px',
+                zIndex: 2,
+                backgroundColor: '#b91c1c',
+                color: '#FFFFFF',
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                padding: '3px 8px',
+                borderRadius: 'var(--radius-sm)',
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.14)',
+              }}
+            >
+              Sale
+            </span>
+          )}
           {hasImages ? (
             <Image
               src={primaryImage}

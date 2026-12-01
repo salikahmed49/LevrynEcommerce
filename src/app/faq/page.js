@@ -21,7 +21,7 @@ export default function FAQPage() {
     },
     {
       q: 'What are the delivery charges?',
-      a: 'Orders carry a flat delivery fee of Rs. 250 across Pakistan.',
+      a: 'Orders carry a flat delivery fee of Rs. 250 across Pakistan. Delivery charges are waived on purchases of Rs. 5,000 and above.',
     },
     {
       q: 'What does Extrait de Parfum mean?',

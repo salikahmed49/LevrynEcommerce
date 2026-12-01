@@ -1,8 +1,15 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { SHIPPING_CONFIG } from '@/lib/config';
-import { validateCoupon } from '@/lib/catalog';
+import {
+  validateCoupon,
+  getProductById,
+  getProductBySlug,
+  isSizeOnSale,
+  calculateShippingFee,
+  calculateCouponDiscount,
+} from '@/lib/catalog';
 
 const CartContext = createContext(null);
 
@@ -118,30 +125,78 @@ export function CartProvider({ children }) {
     } catch (e) {}
   };
 
+  // Resolve authoritative catalog price & sale status so stale localStorage items stay accurate
+  const enrichedCart = useMemo(() => {
+    return cart.map((item) => {
+      const product = getProductById(item.id) || getProductBySlug(item.slug);
+      const sizeConfig =
+        product?.sizes.find((s) => s.size === (item.size || '50ml')) || product?.sizes[0];
+      const currentPrice = sizeConfig ? sizeConfig.price : item.price;
+      const originalPrice = sizeConfig?.originalPrice || null;
+      const onSale = sizeConfig ? isSizeOnSale(sizeConfig) : false;
+
+      return {
+        ...item,
+        price: currentPrice,
+        originalPrice,
+        onSale,
+      };
+    });
+  }, [cart]);
+
+  const subtotal = enrichedCart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const eligibleCouponSubtotal = enrichedCart.reduce(
+    (sum, item) => (item.onSale ? sum : sum + item.price * item.quantity),
+    0
+  );
+  const hasSaleItems = enrichedCart.some((item) => item.onSale);
+  const hasRegularItems = enrichedCart.some((item) => !item.onSale);
+
+  // Automatically clear an active coupon if cart contains only sale items
+  useEffect(() => {
+    if (!isLoaded || !coupon) return;
+    if (enrichedCart.length > 0 && eligibleCouponSubtotal === 0) {
+      setCoupon(null);
+    }
+  }, [isLoaded, coupon, enrichedCart.length, eligibleCouponSubtotal]);
+
   const applyCoupon = (code) => {
     const valid = validateCoupon(code);
-    if (valid) {
-      setCoupon(valid);
-      return { success: true, coupon: valid };
+    if (!valid) {
+      return { success: false, error: 'Invalid coupon code. Try LEVRYN10, LEVRYN20, or LEVRYN30' };
     }
-    return { success: false, error: 'Invalid coupon code. Try LEVRYN10, LEVRYN20, or LEVRYN30' };
+
+    if (enrichedCart.length > 0 && eligibleCouponSubtotal === 0) {
+      return {
+        success: false,
+        error: 'Coupons cannot be applied to sale items.',
+      };
+    }
+
+    setCoupon(valid);
+    return {
+      success: true,
+      coupon: valid,
+      excludedSaleItems: hasSaleItems,
+    };
   };
 
   const removeCoupon = () => {
     setCoupon(null);
   };
 
-  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const discountAmount = coupon ? Math.round((subtotal * coupon.discountPct) / 100) : 0;
+  const { discountAmount } = calculateCouponDiscount(eligibleCouponSubtotal, coupon?.code);
   const subtotalAfterDiscount = Math.max(0, subtotal - discountAmount);
 
-  const totalItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const totalItemCount = enrichedCart.reduce((sum, item) => sum + item.quantity, 0);
   const standardDeliveryFee = SHIPPING_CONFIG.standardDeliveryFee;
+  const freeDeliveryThreshold = SHIPPING_CONFIG.freeDeliveryThreshold;
+  const shippingFee = calculateShippingFee(subtotalAfterDiscount);
 
   return (
     <CartContext.Provider
       value={{
-        cart,
+        cart: enrichedCart,
         addToCart,
         removeFromCart,
         updateQuantity,
@@ -150,6 +205,9 @@ export function CartProvider({ children }) {
         openCart: () => setIsCartOpen(true),
         closeCart: () => setIsCartOpen(false),
         subtotal,
+        eligibleCouponSubtotal,
+        hasSaleItems,
+        hasRegularItems,
         coupon,
         applyCoupon,
         removeCoupon,
@@ -157,6 +215,8 @@ export function CartProvider({ children }) {
         subtotalAfterDiscount,
         totalItemCount,
         standardDeliveryFee,
+        freeDeliveryThreshold,
+        shippingFee,
       }}
     >
       {children}

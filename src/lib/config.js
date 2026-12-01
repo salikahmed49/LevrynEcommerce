@@ -13,8 +13,8 @@ export const BANK_CONFIG = {
 };
 
 export const SHIPPING_CONFIG = {
-  freeDeliveryThreshold: Infinity, // Flat delivery fee across Pakistan; no free shipping threshold override
-  standardDeliveryFee: 250,        // Rs. 250 flat shipping across Pakistan
+  freeDeliveryThreshold: 5000, // Waive delivery charges on purchases of Rs. 5,000 and above
+  standardDeliveryFee: 250,    // Rs. 250 flat shipping across Pakistan under threshold
   currency: 'PKR',
   currencySymbol: 'Rs.',
 };

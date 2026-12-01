@@ -90,7 +90,7 @@ export default async function Image() {
         >
           <span>From Rs. 1,500</span>
           <span>&middot;</span>
-          <span>Flat Rs. 250 Nationwide Delivery</span>
+          <span>Free Delivery Above Rs. 5,000</span>
         </div>
       </div>
     ),
